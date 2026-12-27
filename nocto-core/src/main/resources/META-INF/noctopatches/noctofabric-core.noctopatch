@@ -1,0 +1,11 @@
+# Встроенные декларативные байткод-патчи ядра NoctoFabric (.noctopatch)
+# Применяются движком nocto-patch на базе Java 25 Class-File API (без SpongePowered Mixin и refmap).
+# Пользовательские патчи можно класть в config/noctofabric/patches/*.noctopatch и перезагружать на лету через /nocto patch reload.
+
+patch net.minecraft.world.entity.Entity
+  id noctofabric:entity_ecs_slot
+  priority 200
+  optional true
+  # Прямой слот под ECS / off-heap данные сущности без WeakHashMap
+  add_field nocto$ecsHandle Ljava/lang/Object;
+end

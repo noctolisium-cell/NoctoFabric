@@ -1,0 +1,21 @@
+[package]
+name = "nocto-native"
+version = "0.2.0-alpha"
+edition = "2021"
+authors = ["Noctolisium Team"]
+license = "MIT"
+description = "Off-heap Rust native core for NoctoFabric (zero-GC RPG combat, skill trees, CSPRNG gacha, arena memory)"
+
+[lib]
+name = "nocto_core"
+crate-type = ["cdylib"]
+
+[dependencies]
+getrandom = "0.2"
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true

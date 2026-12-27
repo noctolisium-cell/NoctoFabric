@@ -1,0 +1,45 @@
+{
+  "schemaVersion": 1,
+  "id": "noctofabric",
+  "version": "${version}",
+  "name": "NoctoFabric Core",
+  "description": "Modular RPG, Open-World & Factory core library for Minecraft 26.4.1 on Fabric. Features native NoctoFabricMod.json loading, optional Rust FFM off-heap acceleration (with automatic Pure-Java fallback), reactive state engine, dynamic lights, Forge-style Mods browser, declarative screen hooks, and unlocked loading cutscenes.",
+  "authors": [
+    "Noctolisium Team"
+  ],
+  "contact": {
+    "homepage": "https://github.com/noctolisium-cell",
+    "sources": "https://github.com/noctolisium-cell",
+    "issues": "https://github.com/noctolisium-cell",
+    "email": "noctolisium@gmail.com"
+  },
+  "license": "MIT",
+  "environment": "*",
+  "entrypoints": {
+    "preLaunch": [
+      "com.noctolisium.noctofabric.core.NoctoPreLaunch"
+    ],
+    "main": [
+      "com.noctolisium.noctofabric.core.NoctoFabricCore"
+    ],
+    "client": [
+      "com.noctolisium.noctofabric.core.client.NoctoFabricClient"
+    ]
+  },
+  "mixins": [
+    "noctofabric.mixins.json"
+  ],
+  "depends": {
+    "fabricloader": ">=${loader_version}",
+    "minecraft": "~${minecraft_version}",
+    "java": ">=25",
+    "noctofabric-api": ">=0.2.0-beta"
+  },
+  "custom": {
+    "modmenu": {
+      "badges": [
+        "library"
+      ]
+    }
+  }
+}

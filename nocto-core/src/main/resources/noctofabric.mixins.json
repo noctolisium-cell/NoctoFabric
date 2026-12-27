@@ -1,0 +1,44 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "package": "com.noctolisium.noctofabric.core.mixin",
+  "compatibilityLevel": "JAVA_25",
+  "mixins": [
+    "ChunkMapPersistenceMixin",
+    "EffectAmplifierUncapMixin",
+    "EntityAccessor",
+    "EntityActivationRangeMixin",
+    "EntityTypeTrackingMixin",
+    "ItemEntityMergeMixin",
+    "LevelCowBlockMixin",
+    "LivingEntityDamageMixin",
+    "MinecraftServerAccessor",
+    "MobEffectInstanceUncapMixin",
+    "NoctoLevelTickMixin",
+    "NoctoPackRepositoryMixin",
+    "NoctoPlayerConnectionMixin",
+    "NoctoServerLifecycleMixin",
+    "ParallelDimensionTickMixin",
+    "RangedAttributeMixin",
+    "ServerBrandMixin",
+    "ServerMovementAntiKickMixin",
+    "SnowBlockOffsetMixin",
+    "SnowLayerSupportMixin"
+  ],
+  "client": [
+    "client.ClientBrandMixin",
+    "client.DynamicLightLevelRendererMixin",
+    "client.FastDimensionTransitionMixin",
+    "client.LoadingCutsceneScreenMixin",
+    "client.NoctoClientTickMixin",
+    "client.OptionsScreenMixin",
+    "client.ParticleCullingMixin",
+    "client.ScreenUiHookMixin",
+    "client.StartupCutsceneOverlayMixin",
+    "client.UnfocusedFpsMixin",
+    "client.UpscalerCameraJitterMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

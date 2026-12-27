@@ -1,0 +1,36 @@
+# Gradle & Loom caches
+.gradle/
+build/
+**/build/
+!gradle/wrapper/gradle-wrapper.jar
+
+# Rust build outputs
+nocto-native/target/
+nocto-installer-exe/target/
+**/target/
+
+# Compiled binaries & distribution artifacts (publish via GitHub Releases, not Git history)
+dist/
+*.exe
+*.dll
+*.so
+*.dylib
+*.mrpack
+nocto-core/src/main/resources/natives/
+
+# IDE & OS files
+.idea/
+*.iml
+*.ipr
+*.iws
+.vscode/
+.DS_Store
+Thumbs.db
+
+# Runtime / test directories
+run/
+logs/
+crash-reports/
+*.log
+*.db
+*.sqlite
