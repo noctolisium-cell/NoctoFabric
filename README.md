@@ -169,7 +169,9 @@ Full step-by-step developer & mapmaker guide (Gradle, `NoctoFabricAPI`, commands
 cd /d D:\NoctoFabric
 build-core.bat
 ```
-Compiles `nocto-native` (`nocto_core.dll`) via Cargo, runs `gradlew.bat build` using **Gradle 9.8.0 Kotlin DSL**, and automatically builds `dist\NoctoFabric-installer-0.2.0-alpha.exe`.
+Compiles `nocto-native` (`nocto_core.dll`) via Cargo, runs `gradlew.bat build` using **Gradle 9.8.0 Kotlin DSL**, and automatically builds `dist\NoctoFabric-installer-<version>.exe`.
+
+> **Note:** Build the hybrid Rust + Java core via Windows CMD (`build-core.bat`), not IntelliJ IDEA's Build button. Pure-Java mods built against our Maven can be built normally in IntelliJ IDEA.
 
 ### Manual Build (Cross-Platform)
 ```bash
@@ -186,5 +188,3 @@ cd nocto-native && cargo build --release && cd ..
 
 - **Developer:** Noctolisium Team (`https://github.com/noctolisium-cell`, `noctolisium@gmail.com`)
 - **Core License:** [MIT License](LICENSE)
-#   N o c t o F a b r i c  
- 
