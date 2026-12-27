@@ -1,14 +1,11 @@
-<div align="center">
-
 # NoctoFabric Core
 
 **High-Performance Modular RPG & Open-World Core for Minecraft `26.4.1`**  
 *NoctoFabricMod.json • Fabric `0.20.1` Compat • Java `25` (FFM API) • Rust Off-Heap Engine • Gradle `9.8.0` Kotlin DSL*  
-*Developed by **Noctolisium Team** • Core License: **MIT***
+*Developed by **Noctolisium Team** • Core License: **MIT***  
+*Public Maven: `https://noctolisium-cell.github.io/maven/`*
 
 **English** | [Русский](README.ru.md) | [简体中文](README.zh-CN.md)
-
-</div>
 
 ---
 
