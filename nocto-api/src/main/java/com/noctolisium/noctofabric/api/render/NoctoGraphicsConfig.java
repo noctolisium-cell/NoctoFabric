@@ -41,7 +41,7 @@ public final class NoctoGraphicsConfig {
     private static volatile boolean starsEnabled = true;
     private static volatile boolean sunMoonEnabled = true;
     private static volatile boolean cloudsEnabled = true;
-    private static volatile int cloudHeight = 192; // 128 .. 384 (удобно для высоких гор на большой карте)
+    private static volatile int cloudHeight = 192; // 64 .. 960 (поддержка миров высотой 1024)
     private static volatile boolean weatherEnabled = true;
     private static volatile boolean entityShadowsEnabled = true;
     private static volatile boolean beaconBeamEnabled = true;
@@ -58,10 +58,13 @@ public final class NoctoGraphicsConfig {
     private static volatile boolean reduceFpsWhenUnfocused = true;
     private static volatile int unfocusedFpsLimit = 15;
 
-    // 5. Встроенное динамическое освещение (включено по умолчанию)
-    private static volatile DynamicLightMode dynamicLightMode = DynamicLightMode.FANCY;
-    private static volatile int dynamicLightMaxDistance = 64;
+    // 5. Встроенное динамическое освещение (режим FAST по умолчанию — плавно и без перегрева CPU)
+    private static volatile DynamicLightMode dynamicLightMode = DynamicLightMode.FAST;
+    private static volatile int dynamicLightMaxDistance = 48;
     private static volatile boolean dynamicLightWeaponGlow = true;
+
+    // 6. Расширенная дальность прогрузки чанков (снимает ванильный потолок 32 -> до 127, лимит signed byte в сетевом пакете ClientInformation)
+    private static volatile int maxRenderDistance = 64;
 
     private NoctoGraphicsConfig() {}
 
@@ -155,7 +158,7 @@ public final class NoctoGraphicsConfig {
     public static void setStarsEnabled(boolean v) { starsEnabled = v; }
     public static void setSunMoonEnabled(boolean v) { sunMoonEnabled = v; }
     public static void setCloudsEnabled(boolean v) { cloudsEnabled = v; }
-    public static void setCloudHeight(int v) { cloudHeight = Math.clamp(v, 64, 384); }
+    public static void setCloudHeight(int v) { cloudHeight = Math.clamp(v, 64, 960); }
     public static void setWeatherEnabled(boolean v) { weatherEnabled = v; }
     public static void setEntityShadowsEnabled(boolean v) { entityShadowsEnabled = v; }
     public static void setBeaconBeamEnabled(boolean v) { beaconBeamEnabled = v; }
@@ -215,4 +218,7 @@ public final class NoctoGraphicsConfig {
     public static void setDynamicLightMaxDistance(int v) { dynamicLightMaxDistance = Math.clamp(v, 16, 128); }
     public static boolean isDynamicLightWeaponGlow() { return dynamicLightWeaponGlow; }
     public static void setDynamicLightWeaponGlow(boolean v) { dynamicLightWeaponGlow = v; }
+
+    public static int maxRenderDistance() { return maxRenderDistance; }
+    public static void setMaxRenderDistance(int v) { maxRenderDistance = Math.clamp(v, 32, 127); }
 }

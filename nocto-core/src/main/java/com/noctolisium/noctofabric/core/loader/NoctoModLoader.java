@@ -17,11 +17,15 @@ import org.spongepowered.asm.mixin.Mixins;
 import java.io.BufferedReader;
 import java.io.InputStream;
 import java.io.InputStreamReader;
+import java.net.JarURLConnection;
+import java.net.URI;
+import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Enumeration;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -57,6 +61,7 @@ public final class NoctoModLoader {
         discovered = true;
 
         loadSelfManifest();
+        scanClasspath();
 
         Path gameDir = FabricLoader.getInstance().getGameDir();
         scanDirectory(gameDir.resolve("mods"));
@@ -192,6 +197,78 @@ public final class NoctoModLoader {
         } catch (Exception e) {
             System.err.println("[NoctoModLoader] Не удалось прочитать встроенный " + MANIFEST_FILENAME + ": " + e.getMessage());
         }
+    }
+
+    private static void scanClasspath() {
+        ClassLoader cl = NoctoModLoader.class.getClassLoader();
+        for (String manifestName : List.of(MANIFEST_FILENAME, "noctofabricmod.json", "noctofabric.mod.json")) {
+            try {
+                Enumeration<URL> urls = cl.getResources(manifestName);
+                while (urls.hasMoreElements()) {
+                    inspectClasspathManifest(urls.nextElement());
+                }
+            } catch (Exception e) {
+                System.err.println("[NoctoModLoader] Ошибка сканирования classpath (" + manifestName + "): " + e.getMessage());
+            }
+        }
+    }
+
+    private static void inspectClasspathManifest(URL url) {
+        try {
+            Path sourcePath = resolveSourcePath(url);
+            boolean hasFabricManifest = false;
+            if (sourcePath != null && Files.isDirectory(sourcePath)) {
+                hasFabricManifest = Files.isRegularFile(sourcePath.resolve("fabric.mod.json"));
+            } else if (sourcePath != null && Files.isRegularFile(sourcePath)) {
+                try (ZipFile zip = new ZipFile(sourcePath.toFile())) {
+                    hasFabricManifest = zip.getEntry("fabric.mod.json") != null;
+                }
+            }
+
+            JsonObject obj;
+            try (InputStream in = url.openStream()) {
+                obj = JsonParser.parseReader(new InputStreamReader(in, StandardCharsets.UTF_8)).getAsJsonObject();
+            }
+            NoctoModManifest manifest = parseManifest(obj, sourcePath);
+            if (manifest == null || LOADED_MODS.containsKey(manifest.id())) {
+                return;
+            }
+            if (!hasFabricManifest) {
+                for (String mixinCfg : manifest.mixins()) {
+                    if (mixinCfg != null && !mixinCfg.isBlank()) {
+                        Mixins.addConfiguration(mixinCfg);
+                    }
+                }
+                if (sourcePath != null) {
+                    PURE_NOCTO_MODS.add(manifest);
+                }
+            }
+            LOADED_MODS.put(manifest.id(), manifest);
+            System.out.println("[NoctoModLoader] Загружен мод с classpath (" + MANIFEST_FILENAME + "): "
+                    + manifest.name() + " (" + manifest.id() + " " + manifest.version() + ")");
+        } catch (Exception e) {
+            System.err.println("[NoctoModLoader] Ошибка чтения classpath-манифеста " + url + ": " + e.getMessage());
+        }
+    }
+
+    private static Path resolveSourcePath(URL manifestUrl) {
+        try {
+            String protocol = manifestUrl.getProtocol();
+            if ("file".equalsIgnoreCase(protocol)) {
+                return Path.of(manifestUrl.toURI()).getParent();
+            }
+            if ("jar".equalsIgnoreCase(protocol)) {
+                JarURLConnection conn = (JarURLConnection) manifestUrl.openConnection();
+                return Path.of(conn.getJarFileURL().toURI());
+            }
+            String raw = manifestUrl.toString();
+            int bang = raw.indexOf("!/");
+            if (bang > 0 && raw.startsWith("jar:file:")) {
+                return Path.of(URI.create(raw.substring(4, bang)));
+            }
+        } catch (Exception ignored) {
+        }
+        return null;
     }
 
     private static void scanDirectory(Path dir) {

@@ -6,6 +6,7 @@ import com.noctolisium.noctofabric.api.config.NoctoCoreConfig;
 import com.noctolisium.noctofabric.api.config.NoctoIFrameConfig;
 import com.noctolisium.noctofabric.api.config.NoctoMovementConfig;
 import com.noctolisium.noctofabric.api.config.NoctoParallelConfig;
+import com.noctolisium.noctofabric.api.config.NoctoWorldHeightConfig;
 import com.noctolisium.noctofabric.api.damage.NoctoDamageType;
 import com.noctolisium.noctofabric.api.render.FrameGenMode;
 import com.noctolisium.noctofabric.api.render.NoctoGraphicsConfig;
@@ -95,12 +96,20 @@ public final class NoctoConfigLoader {
             dash_grace_ticks = 25
 
             [parallel]
-            # Многопоточный тик дополнительных измерений (Nether, End, инстанс-арены) по ядрам CPU
+            # Многопоточный тик дополнительных измерений (инстанс-арены / активные измерения) по ядрам CPU
             enabled = true
-            # Если true — параллельно тикают только временные инстанс-арены (максимальная совместимость со сторонними модами)
-            instances_only = false
-            # 0 = авто (availableProcessors - 1)
+            # По умолчанию true: параллельно тикают только инстанс-арены (безопасные порталы и низкий нагрев CPU)
+            instances_only = true
+            # 0 = авто (thermal-safe 2..4 воркера для Intel 12-14 Gen и многопоточных CPU)
             worker_threads = 0
+
+            [world_height]
+            # Расширение высоты Overworld (строго кратно 16: 384, 512, 1024; макс. min_y + height <= 2032)
+            enabled = true
+            # Минимальная высота Y (-64 сохраняет совместимость с существующими мирами и уровнем бедрока)
+            overworld_min_y = -64
+            # Общая высота Overworld (1024 = 64 секции, диапазон Y: -64..959)
+            overworld_height = 1024
 
             [world_protection]
             # Измерения через запятую, для которых запрещена запись в .mca на диск
@@ -148,6 +157,7 @@ public final class NoctoConfigLoader {
             reduce_fps_when_unfocused = true
             unfocused_fps_limit = 15
             show_fps_overlay = false
+            max_render_distance = 64
 
             [hud]
             # Встроенный HUD-виджет отряда из 4 героев (сторонние UI-моды могут отключить его через NoctoHudConfig)
@@ -323,6 +333,7 @@ public final class NoctoConfigLoader {
                 reduce_fps_when_unfocused = %s
                 unfocused_fps_limit = %d
                 show_fps_overlay = %s
+                max_render_distance = %d
                 """,
                 NoctoGraphicsConfig.isParticlesEnabled(),
                 NoctoGraphicsConfig.particleSpawnScale(),
@@ -343,7 +354,8 @@ public final class NoctoConfigLoader {
                 NoctoGraphicsConfig.isEntityShadowsEnabled(),
                 NoctoGraphicsConfig.isReduceFpsWhenUnfocused(),
                 NoctoGraphicsConfig.unfocusedFpsLimit(),
-                NoctoGraphicsConfig.isShowFpsOverlay()
+                NoctoGraphicsConfig.isShowFpsOverlay(),
+                NoctoGraphicsConfig.maxRenderDistance()
         );
     }
 
@@ -378,11 +390,18 @@ public final class NoctoConfigLoader {
 
         // 2. CPU Parallel Engine
         NoctoParallelConfig.setParallelDimensionsEnabled(getBool(v, "parallel.enabled", true));
-        NoctoParallelConfig.setParallelInstancesOnly(getBool(v, "parallel.instances_only", false));
+        NoctoParallelConfig.setParallelInstancesOnly(getBool(v, "parallel.instances_only", true));
         int threads = getInt(v, "parallel.worker_threads", 0);
         if (threads > 0) {
             NoctoParallelConfig.setWorkerThreads(threads);
         }
+
+        // 2b. World Height (1024 по умолчанию для Overworld: Y = -64..959)
+        NoctoWorldHeightConfig.setEnabled(getBool(v, "world_height.enabled", true));
+        NoctoWorldHeightConfig.configureOverworld(
+                getInt(v, "world_height.overworld_min_y", NoctoWorldHeightConfig.DEFAULT_OVERWORLD_MIN_Y),
+                getInt(v, "world_height.overworld_height", NoctoWorldHeightConfig.DEFAULT_OVERWORLD_HEIGHT)
+        );
 
         // 3. World Protection (READ_ONLY / COPY_ON_WRITE)
         applyDimensionList(getString(v, "world_protection.read_only_dimensions", ""), WorldPersistenceMode.READ_ONLY);
@@ -447,6 +466,7 @@ public final class NoctoConfigLoader {
         NoctoGraphicsConfig.setReduceFpsWhenUnfocused(getBool(v, "graphics.reduce_fps_when_unfocused", true));
         NoctoGraphicsConfig.setUnfocusedFpsLimit(getInt(v, "graphics.unfocused_fps_limit", 15));
         NoctoGraphicsConfig.setShowFpsOverlay(getBool(v, "graphics.show_fps_overlay", false));
+        NoctoGraphicsConfig.setMaxRenderDistance(getInt(v, "graphics.max_render_distance", 64));
 
         // 7.5. Party HUD Widget
         com.noctolisium.noctofabric.api.client.NoctoHudConfig.setPartyHudEnabled(getBool(v, "hud.party_hud_enabled", true));

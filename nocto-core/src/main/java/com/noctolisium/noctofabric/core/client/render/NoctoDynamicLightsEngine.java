@@ -10,35 +10,58 @@ import com.noctolisium.noctofabric.core.weapon.NoctoWeaponRegistry;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.SectionPos;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.item.BlockItem;
+import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.block.state.BlockState;
 
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
- * Встроенный клиентский движок динамического освещения NoctoFabric (включён по умолчанию):
+ * Встроенный клиентский движок динамического освещения NoctoFabric (thermal-safe для многоядерных CPU):
  *  - 0 нагрузки на сервер (чисто клиентское освещение без установки фейковых блоков).
- *  - Поддерживает факелы/фонари в основной и второй руке, выброшенные предметы, горящих мобов,
- *    кастомные источники из NoctoDynamicLightRegistry и стихийное свечение RPG-оружия.
- *  - Обновляет затронутые секции чанков только при смещении источника в новый блок.
+ *  - Глобальный AABB-фильтр в getDynamicLightLevel() отсекает 99% вызовов LightEngine за 6 целочисленных сравнений.
+ *  - Дедупликация и лимит перестроек секций чанков (макс. 4 секции/тик), чтобы горящие мобы не забивали
+ *    все потоки chunk-meshing и не перегревали Intel 12-14 Gen до 100°C.
+ *  - Кеширование светимости по EntityType/Item без аллокаций строк на каждый тик.
  */
 public final class NoctoDynamicLightsEngine {
     private static final double LIGHT_FALLOFF_RADIUS = 7.75;
     private static final double LIGHT_FALLOFF_RADIUS_SQ = LIGHT_FALLOFF_RADIUS * LIGHT_FALLOFF_RADIUS;
+    private static final int LIGHT_RADIUS_INT = 8;
+    private static final int MAX_SECTION_REBUILDS_PER_TICK = 4;
 
     private static volatile LightSource[] activeSources = new LightSource[0];
+    private static volatile int boundsMinX = Integer.MAX_VALUE;
+    private static volatile int boundsMaxX = Integer.MIN_VALUE;
+    private static volatile int boundsMinY = Integer.MAX_VALUE;
+    private static volatile int boundsMaxY = Integer.MIN_VALUE;
+    private static volatile int boundsMinZ = Integer.MAX_VALUE;
+    private static volatile int boundsMaxZ = Integer.MIN_VALUE;
+
     private static final Map<Integer, Long> PREV_ENTITY_BLOCK_POS = new HashMap<>();
+    private static final Map<EntityType<?>, Integer> ENTITY_LUMINANCE_CACHE = new IdentityHashMap<>();
+    private static final Map<Item, Integer> ITEM_LUMINANCE_CACHE = new IdentityHashMap<>();
+    private static final Set<Long> REBUILT_SECTIONS_THIS_TICK = new HashSet<>(8);
     private static int tickCounter = 0;
 
     private NoctoDynamicLightsEngine() {}
+
+    public static boolean hasActiveSources() {
+        return activeSources.length > 0 && NoctoGraphicsConfig.dynamicLightMode().isEnabled();
+    }
 
     public static void tickClient(Minecraft mc) {
         DynamicLightMode mode = NoctoGraphicsConfig.dynamicLightMode();
@@ -64,6 +87,11 @@ public final class NoctoDynamicLightsEngine {
 
         List<LightSource> nextSources = new ArrayList<>(16);
         Map<Integer, Long> nextPositions = new HashMap<>();
+        REBUILT_SECTIONS_THIS_TICK.clear();
+
+        int minX = Integer.MAX_VALUE, maxX = Integer.MIN_VALUE;
+        int minY = Integer.MAX_VALUE, maxY = Integer.MIN_VALUE;
+        int minZ = Integer.MAX_VALUE, maxZ = Integer.MIN_VALUE;
 
         for (Entity entity : level.entitiesForRendering()) {
             if (entity == null || !entity.isAlive()) {
@@ -86,18 +114,25 @@ public final class NoctoDynamicLightsEngine {
             double ez = entity.getZ();
             nextSources.add(new LightSource(ex, ey, ez, lum));
 
-            long packedBlock = BlockPos.asLong(BlockPos.containing(ex, ey, ez).getX(),
-                    BlockPos.containing(ex, ey, ez).getY(),
-                    BlockPos.containing(ex, ey, ez).getZ());
+            int bx = (int) Math.floor(ex);
+            int by = (int) Math.floor(ey);
+            int bz = (int) Math.floor(ez);
+            if (bx - LIGHT_RADIUS_INT < minX) minX = bx - LIGHT_RADIUS_INT;
+            if (bx + LIGHT_RADIUS_INT > maxX) maxX = bx + LIGHT_RADIUS_INT;
+            if (by - LIGHT_RADIUS_INT < minY) minY = by - LIGHT_RADIUS_INT;
+            if (by + LIGHT_RADIUS_INT > maxY) maxY = by + LIGHT_RADIUS_INT;
+            if (bz - LIGHT_RADIUS_INT < minZ) minZ = bz - LIGHT_RADIUS_INT;
+            if (bz + LIGHT_RADIUS_INT > maxZ) maxZ = bz + LIGHT_RADIUS_INT;
+
+            long packedBlock = BlockPos.asLong(bx, by, bz);
             int eid = entity.getId();
             nextPositions.put(eid, packedBlock);
 
             Long prev = PREV_ENTITY_BLOCK_POS.get(eid);
             if (prev == null || prev != packedBlock) {
-                scheduleLightRebuildAround(mc, ex, ey, ez);
+                scheduleLightRebuildAround(mc, bx, by, bz);
                 if (prev != null) {
-                    BlockPos oldPos = BlockPos.of(prev);
-                    scheduleLightRebuildAround(mc, oldPos.getX(), oldPos.getY(), oldPos.getZ());
+                    scheduleLightRebuildAround(mc, BlockPos.getX(prev), BlockPos.getY(prev), BlockPos.getZ(prev));
                 }
             }
         }
@@ -105,37 +140,51 @@ public final class NoctoDynamicLightsEngine {
         // Если источник исчез/выключил факел — перестраиваем свет в его прошлой позиции
         for (Map.Entry<Integer, Long> old : PREV_ENTITY_BLOCK_POS.entrySet()) {
             if (!nextPositions.containsKey(old.getKey())) {
-                BlockPos oldPos = BlockPos.of(old.getValue());
-                scheduleLightRebuildAround(mc, oldPos.getX(), oldPos.getY(), oldPos.getZ());
+                long p = old.getValue();
+                scheduleLightRebuildAround(mc, BlockPos.getX(p), BlockPos.getY(p), BlockPos.getZ(p));
             }
         }
 
         PREV_ENTITY_BLOCK_POS.clear();
         PREV_ENTITY_BLOCK_POS.putAll(nextPositions);
-        activeSources = nextSources.toArray(new LightSource[0]);
+        boundsMinX = minX;
+        boundsMaxX = maxX;
+        boundsMinY = minY;
+        boundsMaxY = maxY;
+        boundsMinZ = minZ;
+        boundsMaxZ = maxZ;
+        activeSources = nextSources.isEmpty() ? new LightSource[0] : nextSources.toArray(new LightSource[0]);
     }
 
     public static void clearAll(Minecraft mc) {
-        if (mc != null && mc.levelRenderer != null) {
+        REBUILT_SECTIONS_THIS_TICK.clear();
+        if (mc != null && mc.level != null) {
             for (Long packed : PREV_ENTITY_BLOCK_POS.values()) {
-                BlockPos pos = BlockPos.of(packed);
-                scheduleLightRebuildAround(mc, pos.getX(), pos.getY(), pos.getZ());
+                scheduleLightRebuildAround(mc, BlockPos.getX(packed), BlockPos.getY(packed), BlockPos.getZ(packed));
             }
         }
         PREV_ENTITY_BLOCK_POS.clear();
+        boundsMinX = Integer.MAX_VALUE;
+        boundsMaxX = Integer.MIN_VALUE;
+        boundsMinY = Integer.MAX_VALUE;
+        boundsMaxY = Integer.MIN_VALUE;
+        boundsMinZ = Integer.MAX_VALUE;
+        boundsMaxZ = Integer.MIN_VALUE;
         activeSources = new LightSource[0];
     }
 
     /**
      * Вычисляет уровень динамического освещения (0..15) в заданной координате блока.
-     * Работает без аллокаций по компактному массиву активных источников.
+     * Работает без аллокаций и отсекает дальние блоки по глобальному AABB за O(1).
      */
     public static int getDynamicLightLevel(int bx, int by, int bz) {
-        if (!NoctoGraphicsConfig.dynamicLightMode().isEnabled()) {
+        LightSource[] sources = activeSources;
+        if (sources.length == 0 || !NoctoGraphicsConfig.dynamicLightMode().isEnabled()) {
             return 0;
         }
-        LightSource[] sources = activeSources;
-        if (sources.length == 0) {
+        if (bx < boundsMinX || bx > boundsMaxX
+                || by < boundsMinY || by > boundsMaxY
+                || bz < boundsMinZ || bz > boundsMaxZ) {
             return 0;
         }
         double best = 0.0;
@@ -167,7 +216,7 @@ public final class NoctoDynamicLightsEngine {
      * Комбинирует ванильный packedLight с динамическим блочным светом.
      */
     public static int combinePackedLight(int vanillaPackedLight, BlockPos pos) {
-        if (pos == null || activeSources.length == 0 || !NoctoGraphicsConfig.dynamicLightMode().isEnabled()) {
+        if (pos == null || !hasActiveSources()) {
             return vanillaPackedLight;
         }
         int dyn = getDynamicLightLevel(pos.getX(), pos.getY(), pos.getZ());
@@ -186,14 +235,18 @@ public final class NoctoDynamicLightsEngine {
     }
 
     private static int computeEntityLuminance(Entity entity) {
-        int lum = 0;
+        int lum = entity.isOnFire() ? 15 : 0;
 
-        if (entity.isOnFire()) {
-            lum = 15;
+        EntityType<?> type = entity.getType();
+        Integer cachedEntityLum = ENTITY_LUMINANCE_CACHE.get(type);
+        if (cachedEntityLum == null) {
+            String entityId = BuiltInRegistries.ENTITY_TYPE.getKey(type).toString();
+            cachedEntityLum = NoctoDynamicLightRegistry.getEntityLuminance(entityId);
+            ENTITY_LUMINANCE_CACHE.put(type, cachedEntityLum);
         }
-
-        String entityId = BuiltInRegistries.ENTITY_TYPE.getKey(entity.getType()).toString();
-        lum = Math.max(lum, NoctoDynamicLightRegistry.getEntityLuminance(entityId));
+        if (cachedEntityLum > lum) {
+            lum = cachedEntityLum;
+        }
 
         if (entity instanceof LivingEntity living) {
             lum = Math.max(lum, computeItemLuminance(living.getMainHandItem()));
@@ -212,15 +265,18 @@ public final class NoctoDynamicLightsEngine {
         if (stack == null || stack.isEmpty()) {
             return 0;
         }
-        int lum = 0;
-        String itemId = BuiltInRegistries.ITEM.getKey(stack.getItem()).toString();
-        lum = Math.max(lum, NoctoDynamicLightRegistry.getItemLuminance(itemId));
-
-        // Автоподдержка любых светящихся блоков из контент-модов (если блок сам излучает свет)
-        if (lum == 0 && stack.getItem() instanceof BlockItem blockItem) {
-            BlockState defState = blockItem.getBlock().defaultBlockState();
-            lum = Math.max(lum, defState.getLightEmission());
+        Item item = stack.getItem();
+        Integer cached = ITEM_LUMINANCE_CACHE.get(item);
+        if (cached == null) {
+            String itemId = BuiltInRegistries.ITEM.getKey(item).toString();
+            int baseLum = NoctoDynamicLightRegistry.getItemLuminance(itemId);
+            if (baseLum == 0 && item instanceof BlockItem blockItem) {
+                baseLum = blockItem.getBlock().defaultBlockState().getLightEmission();
+            }
+            cached = baseLum;
+            ITEM_LUMINANCE_CACHE.put(item, cached);
         }
+        int lum = cached;
 
         // Стихийное свечение RPG-оружия (noctofabric:damage_element или noctofabric:weapon_archetype)
         if (NoctoGraphicsConfig.isDynamicLightWeaponGlow()) {
@@ -243,11 +299,18 @@ public final class NoctoDynamicLightsEngine {
         return lum;
     }
 
-    private static void scheduleLightRebuildAround(Minecraft mc, double x, double y, double z) {
+    private static void scheduleLightRebuildAround(Minecraft mc, int bx, int by, int bz) {
         if (mc == null || mc.level == null) {
             return;
         }
-        BlockPos pos = BlockPos.containing(x, y, z);
+        if (REBUILT_SECTIONS_THIS_TICK.size() >= MAX_SECTION_REBUILDS_PER_TICK) {
+            return;
+        }
+        long sectionKey = SectionPos.asLong(bx >> 4, by >> 4, bz >> 4);
+        if (!REBUILT_SECTIONS_THIS_TICK.add(sectionKey)) {
+            return;
+        }
+        BlockPos pos = new BlockPos(bx, by, bz);
         BlockState state = mc.level.getBlockState(pos);
         mc.level.sendBlockUpdated(pos, state, state, 8);
     }

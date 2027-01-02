@@ -262,8 +262,50 @@ public final class NoctoSettingsScreen extends Screen {
     }
 
     private void buildGraphicsTab(int lx, int rx, int y, int w) {
-        int step = 24;
+        int step = 22;
 
+        Minecraft mc = Minecraft.getInstance();
+        int currentRd = (mc != null && mc.options != null) ? mc.options.renderDistance().get() : 16;
+        addRenderableWidget(Button.builder(
+                Component.literal("Прогрузка: " + currentRd + " чанков"),
+                b -> {
+                    int[] presets = {16, 24, 32, 48, 64, 96, 127};
+                    int next = presets[0];
+                    for (int i = 0; i < presets.length; i++) {
+                        if (currentRd < presets[i]) {
+                            next = presets[i];
+                            break;
+                        }
+                    }
+                    if (next > NoctoGraphicsConfig.maxRenderDistance()) {
+                        NoctoGraphicsConfig.setMaxRenderDistance(next);
+                    }
+                    if (mc != null && mc.options != null) {
+                        mc.options.renderDistance().set(next);
+                        mc.options.save();
+                    }
+                    rebuild();
+                }
+        ).bounds(lx, y, w, 20).build());
+
+        addRenderableWidget(Button.builder(
+                Component.literal("Лимит прогрузки: " + NoctoGraphicsConfig.maxRenderDistance()),
+                b -> {
+                    int[] caps = {32, 48, 64, 96, 127};
+                    int curCap = NoctoGraphicsConfig.maxRenderDistance();
+                    int nextCap = caps[0];
+                    for (int i = 0; i < caps.length; i++) {
+                        if (caps[i] == curCap) {
+                            nextCap = caps[(i + 1) % caps.length];
+                            break;
+                        }
+                    }
+                    NoctoGraphicsConfig.setMaxRenderDistance(nextCap);
+                    rebuild();
+                }
+        ).bounds(rx, y, w, 20).build());
+
+        y += step;
         addToggle(lx, y, w, "Туман", NoctoGraphicsConfig.isFogEnabled(), NoctoGraphicsConfig::setFogEnabled);
         addRenderableWidget(Button.builder(
                 Component.literal(String.format(Locale.ROOT, "Дальность тумана: %.1fx", NoctoGraphicsConfig.fogDistanceMultiplier())),
@@ -287,7 +329,7 @@ public final class NoctoSettingsScreen extends Screen {
         addRenderableWidget(Button.builder(
                 Component.literal("Высота облаков: " + NoctoGraphicsConfig.cloudHeight()),
                 b -> {
-                    int[] heights = {128, 192, 256, 320, 384};
+                    int[] heights = {128, 192, 256, 320, 384, 512, 768, 960};
                     int cur = NoctoGraphicsConfig.cloudHeight();
                     int next = heights[0];
                     for (int i = 0; i < heights.length; i++) {

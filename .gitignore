@@ -20,6 +20,8 @@ nocto-core/src/main/resources/natives/
 
 # IDE & OS files
 .idea/
+.gemini-bridge/
+push-all.bat
 *.iml
 *.ipr
 *.iws

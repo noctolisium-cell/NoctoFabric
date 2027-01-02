@@ -7,10 +7,19 @@ package com.noctolisium.noctofabric.api.config;
  */
 public final class NoctoParallelConfig {
     private static volatile boolean parallelDimensionsEnabled = true;
-    private static volatile boolean parallelInstancesOnly = false; // false = все доп. измерения (Nether/End/инстансы), true = только инстансы
-    private static volatile int workerThreads = Math.max(2, Runtime.getRuntime().availableProcessors() - 1);
+    private static volatile boolean parallelInstancesOnly = true; // true = только инстансы (безопасно для порталов и температур Intel 12-14 Gen)
+    private static volatile int workerThreads = computeSafeDefaultThreads();
 
     private NoctoParallelConfig() {}
+
+    /**
+     * Безопасный автоподбор потоков: 2..4 воркера вместо (availableProcessors - 1),
+     * чтобы не будить 20-32 логических ядра (P+E) на Intel 12-14 Gen и не загонять CPU в PL2/100°C.
+     */
+    public static int computeSafeDefaultThreads() {
+        int cpus = Math.max(1, Runtime.getRuntime().availableProcessors());
+        return Math.clamp(cpus / 4, 2, 4);
+    }
 
     public static void setParallelDimensionsEnabled(boolean enabled) {
         parallelDimensionsEnabled = enabled;
@@ -21,7 +30,8 @@ public final class NoctoParallelConfig {
     }
 
     public static void setWorkerThreads(int threads) {
-        workerThreads = Math.clamp(threads, 1, Math.max(1, Runtime.getRuntime().availableProcessors() * 2));
+        int maxAllowed = Math.max(2, Runtime.getRuntime().availableProcessors());
+        workerThreads = Math.clamp(threads, 1, maxAllowed);
     }
 
     public static boolean isParallelDimensionsEnabled() {

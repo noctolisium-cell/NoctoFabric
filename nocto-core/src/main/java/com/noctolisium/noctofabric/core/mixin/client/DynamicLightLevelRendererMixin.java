@@ -16,7 +16,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 public abstract class DynamicLightLevelRendererMixin {
     @Inject(method = "getLightValue", at = @At("RETURN"), cancellable = true, require = 0)
     private void noctofabric$applyDynamicLight(BlockPos pos, CallbackInfoReturnable<Integer> cir) {
-        if (pos == null) {
+        if (pos == null || !NoctoDynamicLightsEngine.hasActiveSources()) {
             return;
         }
         int dyn = NoctoDynamicLightsEngine.getDynamicLightLevel(pos.getX(), pos.getY(), pos.getZ());
